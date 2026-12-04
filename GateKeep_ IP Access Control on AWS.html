@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GateKeep: IP Access Control on AWS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f3f4fb;--surface:#ffffff;--ink:#12142b;--muted:#5b6082;--line:#d9dcf0;
+  --violet:#5b3df5;--cyan:#0891b2;--ok:#059669;--bad:#e11d48;--glow:rgba(91,61,245,.18);
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#080c1f;--surface:#101638;--ink:#eaeeff;--muted:#9aa3d6;--line:#252d5e;
+  --violet:#8b7bff;--cyan:#22d3ee;--ok:#34d399;--bad:#fb7185;--glow:rgba(139,123,255,.28);color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#080c1f;--surface:#101638;--ink:#eaeeff;--muted:#9aa3d6;--line:#252d5e;
+  --violet:#8b7bff;--cyan:#22d3ee;--ok:#34d399;--bad:#fb7185;--glow:rgba(139,123,255,.28);color-scheme:dark}
+html{scroll-behavior:smooth;scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.6 'Sora',system-ui,sans-serif;overflow-x:hidden}
+.mono{font-family:'IBM Plex Mono',ui-monospace,Menlo,monospace}
+a{color:inherit}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;backdrop-filter:blur(12px);background:color-mix(in srgb,var(--bg) 78%,transparent);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
+.logo{font-weight:800;letter-spacing:.3px;display:flex;gap:10px;align-items:center}
+.logo i{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,var(--violet),var(--cyan));box-shadow:0 0 18px var(--glow)}
+nav ul{display:flex;gap:22px;list-style:none;margin:0;padding:0;font-size:14px;color:var(--muted)}
+nav a{text-decoration:none}nav a:hover{color:var(--ink)}
+@media(max-width:640px){nav ul{display:none}}
+.hero{position:relative;padding:84px 0 70px;overflow:hidden}
+#net{position:absolute;inset:0;width:100%;height:100%;opacity:.9}
+.hero .wrap{position:relative}
+h1{font-size:clamp(38px,7vw,76px);line-height:1.04;font-weight:800;margin:0 0 20px;letter-spacing:-1.5px;max-width:15ch}
+h1 span{background:linear-gradient(100deg,var(--violet),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{max-width:56ch;color:var(--muted);font-size:18px;margin:0 0 30px}
+.btn{display:inline-block;border:0;cursor:pointer;font:600 15px 'Sora',sans-serif;padding:13px 22px;border-radius:10px;text-decoration:none}
+.btn.p{background:linear-gradient(135deg,var(--violet),var(--cyan));color:#fff;box-shadow:0 8px 30px var(--glow)}
+.btn.g{background:transparent;color:var(--ink);border:1px solid var(--line);margin-left:8px}
+.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.stats{display:flex;gap:34px;margin-top:46px;flex-wrap:wrap}
+.stats b{display:block;font-size:30px;font-weight:800}
+.stats small{color:var(--muted)}
+section{padding:64px 0}
+h2{font-size:clamp(26px,4vw,38px);margin:0 0 8px;letter-spacing:-.6px}
+.sub{color:var(--muted);max-width:60ch;margin:0 0 30px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:0 20px 60px -30px var(--glow)}
+.grid2{display:grid;grid-template-columns:1.15fr 1fr;gap:20px}
+@media(max-width:860px){.grid2{grid-template-columns:1fr}}
+h3{margin:0 0 14px;font-size:17px}
+.rule{display:grid;grid-template-columns:70px 1fr auto;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;font-size:14px;transition:.25s}
+.rule.hit{border-color:var(--violet);box-shadow:0 0 0 3px var(--glow);transform:translateX(4px)}
+.rule small{color:var(--muted);display:block}
+.tag{font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;text-align:center}
+.tag.allow{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.tag.deny{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+.x{background:none;border:0;color:var(--muted);cursor:pointer;font-size:18px}.x:hover{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+input,select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font:14px 'IBM Plex Mono',monospace;min-width:0}
+input{flex:1 1 150px}
+.verdict{margin-top:16px;border-radius:14px;padding:18px;border:1px solid var(--line);min-height:112px}
+.verdict.allow{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 10%,transparent)}
+.verdict.deny{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent)}
+.verdict strong{font-size:26px;display:block}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chip{font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:99px;background:none;color:var(--muted);cursor:pointer;font-family:'IBM Plex Mono',monospace}
+.chip:hover{color:var(--ink);border-color:var(--violet)}
+.feed{height:330px;overflow:auto;font-size:13px;display:flex;flex-direction:column;gap:6px}
+.log{display:grid;grid-template-columns:62px 1fr auto;gap:8px;padding:7px 10px;border-radius:8px;background:var(--bg);border-left:3px solid var(--ok);animation:in .3s}
+.log.deny{border-left-color:var(--bad)}
+.log em{font-style:normal;color:var(--muted)}
+@keyframes in{from{opacity:0;transform:translateY(-6px)}}
+.meter{display:flex;gap:18px;margin-top:14px;font-size:14px;color:var(--muted)}
+.meter b{color:var(--ink);font-size:20px;display:block}
+.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;position:relative}
+@media(max-width:860px){.flow{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.flow{grid-template-columns:1fr}}
+.step{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px;cursor:pointer;transition:.25s;text-align:left;color:inherit;font:inherit}
+.step:hover,.step.on{border-color:var(--cyan);transform:translateY(-4px);box-shadow:0 14px 40px -18px var(--glow)}
+.step .n{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,var(--violet),var(--cyan));color:#fff;font-weight:800;margin-bottom:10px}
+.step h4{margin:0 0 4px}.step p{margin:0;color:var(--muted);font-size:14px}
+#detail{margin-top:16px;padding:18px;border-radius:14px;border:1px dashed var(--cyan);color:var(--muted)}
+.feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.feat div{border:1px solid var(--line);border-radius:14px;padding:18px;background:var(--surface)}
+.feat h4{margin:0 0 6px}.feat p{margin:0;color:var(--muted);font-size:14px}
+footer{border-top:1px solid var(--line);padding:30px 0;color:var(--muted);font-size:14px;text-align:center}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><div class="logo"><i></i>GateKeep</div>
+<ul><li><a href="#lab">Rule lab</a></li><li><a href="#aws">AWS commands</a></li><li><a href="#live">Live traffic</a></li><li><a href="#how">How it works</a></li><li><a href="#why">Why it matters</a></li></ul></div></nav>
+
+<header class="hero">
+<canvas id="net" aria-hidden="true"></canvas>
+<div class="wrap">
+<div class="mono" style="display:inline-block;border:1px solid #ff9900;color:#ff9900;border-radius:99px;padding:4px 14px;font-size:13px;margin-bottom:18px">Built on Amazon Web Services</div>
+<h1>Only trusted IPs get into your AWS cloud.</h1>
+<p class="lead">GateKeep is an IP access control system for AWS. It models how Security Groups, Network ACLs and AWS WAF decide which addresses reach your EC2 instances, and how GuardDuty and Lambda ban attackers automatically.</p>
+<a class="btn p" href="#lab">Test an IP address</a><a class="btn g" href="#live">Watch live traffic</a>
+<div class="stats">
+<div><b class="mono" id="s1">0</b><small>requests checked</small></div>
+<div><b class="mono" id="s2">0</b><small>threats blocked</small></div>
+<div><b class="mono" id="s3">0</b><small>IPs auto-banned</small></div>
+</div></div></header>
+
+<section id="lab"><div class="wrap">
+<h2>Rule lab</h2>
+<p class="sub">Rules run from top to bottom. The first match decides, and anything unmatched is denied. Add your own rules, then test an address.</p>
+<div class="grid2">
+<div class="panel"><h3>Access rules (first match wins)</h3><div id="rules"></div>
+<div class="row"><select id="act" aria-label="Rule action"><option value="allow">Allow</option><option value="deny">Deny</option></select>
+<input id="cidr" class="mono" placeholder="CIDR, e.g. 10.0.0.0/8" aria-label="CIDR range">
+<input id="lbl" placeholder="Label (optional)" aria-label="Rule label">
+<button class="btn p" id="addr">Add rule</button></div>
+<div id="err" style="color:var(--bad);font-size:13px;margin-top:8px;min-height:20px"></div></div>
+<div class="panel"><h3>Check an IP address</h3>
+<div class="row" style="margin-top:0"><input id="ip" class="mono" value="203.0.113.7" aria-label="IP address to check"><button class="btn p" id="chk">Check IP</button></div>
+<div class="chips" id="chips"></div>
+<div class="verdict" id="verdict"><span style="color:var(--muted)">Enter an IPv4 address and select Check IP to see which rule decides.</span></div></div>
+</div></div></section>
+
+<section id="aws"><div class="wrap">
+<h2>Your rules as AWS commands</h2>
+<p class="sub">This list updates as you edit the rules above. Security Groups can only allow traffic, so deny rules are written as Network ACL entries. Replace the sg- and acl- IDs with your own.</p>
+<div class="panel"><pre id="cli" class="mono" style="margin:0;overflow-x:auto;font-size:13px;line-height:1.7;color:var(--cyan)"></pre></div>
+</div></section>
+
+<section id="live"><div class="wrap">
+<h2>Live traffic</h2>
+<p class="sub">A simulated stream of requests hits the rules. An address denied 3 times is banned automatically and added to the top of the list.</p>
+<div class="panel"><div class="feed mono" id="feed" aria-live="off"></div>
+<div class="row"><button class="btn p" id="pause">Pause stream</button><button class="btn g" id="attack">Simulate brute-force attack</button></div></div>
+</div></section>
+
+<section id="how"><div class="wrap">
+<h2>How a request is checked on AWS</h2>
+<p class="sub">Select a stage to see what happens there.</p>
+<div class="flow" id="flow"></div><div id="detail">Select a stage above.</div>
+</div></section>
+
+<section id="why"><div class="wrap">
+<h2>Why IP access control matters</h2>
+<p class="sub">Cloud servers are exposed to the internet within minutes of launch. Restricting who can reach them removes most automated attacks before they start.</p>
+<div class="feat">
+<div><h4>Least privilege</h4><p>Only office, VPN and partner ranges can reach admin ports like SSH and RDP.</p></div>
+<div><h4>Attack surface reduction</h4><p>Port scans and credential stuffing from unknown ranges are dropped at the edge.</p></div>
+<div><h4>Automatic response</h4><p>Repeat offenders are banned without waiting for an admin to read the logs.</p></div>
+<div><h4>Audit trail</h4><p>Every decision is logged with the rule that caused it, which supports compliance reviews.</p></div>
+</div>
+<p class="mono" style="color:var(--muted);font-size:13px;margin-top:26px">AWS services used: VPC, EC2 Security Groups, Network ACLs, AWS WAF, VPC Flow Logs, CloudWatch, GuardDuty, Lambda, IAM.</p>
+</div></section>
+
+<footer>GateKeep, a cybersecurity project on IP access control for AWS. Educational simulation: all addresses shown are examples.</footer>
+
+<script>
+const $=id=>document.getElementById(id);
+let rules=[
+ {a:'allow',c:'10.0.0.0/8',l:'Corporate VPC peering range'},
+ {a:'allow',c:'192.168.1.0/24',l:'Office (AWS Client VPN)'},
+ {a:'deny',c:'203.0.113.0/24',l:'Known scanner, denied in NACL'},
+ {a:'allow',c:'198.51.100.25/32',l:'Partner API server'}
+];
+function toInt(ip){const p=ip.trim().split('.');if(p.length!==4)return null;let n=0;for(const x of p){if(!/^\d{1,3}$/.test(x)||+x>255)return null;n=n*256+ +x}return n}
+function parseCidr(s){const [ip,m]=s.trim().split('/');const n=toInt(ip);const bits=m===undefined?32:+m;if(n===null||!Number.isInteger(bits)||bits<0||bits>32||(m!==undefined&&!/^\d+$/.test(m)))return null;const mask=bits===0?0:(0xFFFFFFFF<<(32-bits))>>>0;return{net:(n&mask)>>>0,mask}}
+function evaluate(ip){const n=toInt(ip);if(n===null)return null;for(let i=0;i<rules.length;i++){const r=parseCidr(rules[i].c);if(((n&r.mask)>>>0)===r.net)return{i,a:rules[i].a,r:rules[i]}}return{i:-1,a:'deny',r:{c:'default',l:'Implicit deny'}}}
+function renderRules(hit=-1){$('rules').innerHTML='';rules.forEach((r,i)=>{const d=document.createElement('div');d.className='rule'+(i===hit?' hit':'');
+ d.innerHTML=`<span class="tag ${r.a}">${r.a==='allow'?'Allow':'Deny'}</span><span class="mono">${r.c}<small>${r.l||'No label'}</small></span>`;
+ const b=document.createElement('button');b.className='x';b.textContent='×';b.title='Remove rule';b.setAttribute('aria-label','Remove rule '+r.c);b.onclick=()=>{rules.splice(i,1);renderRules()};d.appendChild(b);$('rules').appendChild(d)});cli()}
+function cli(){const sg=[],na=[];let n=90;rules.forEach(r=>{const c=r.c.includes('/')?r.c:r.c+'/32';if(r.a==='allow')sg.push('aws ec2 authorize-security-group-ingress --group-id sg-0abc123 --protocol tcp --port 443 --cidr '+c);else na.push('aws ec2 create-network-acl-entry --network-acl-id acl-0abc123 --ingress --rule-number '+(n+=10)+' --protocol tcp --port-range From=0,To=65535 --cidr-block '+c+' --rule-action deny')});$('cli').textContent='# Security Group: allow rules\n'+(sg.join('\n')||'# none')+'\n\n# Network ACL: deny rules\n'+(na.join('\n')||'# none')}
+function check(){const ip=$('ip').value;const res=evaluate(ip);const v=$('verdict');
+ if(!res){v.className='verdict deny';v.innerHTML='<strong>Invalid address</strong>Enter four numbers from 0 to 255, like 10.2.3.4.';renderRules();return}
+ v.className='verdict '+res.a;renderRules(res.i);
+ v.innerHTML=`<strong>${res.a==='allow'?'Access allowed':'Access denied'}</strong>
+ <span class="mono">${ip}</span> matched <b class="mono">${res.r.c}</b> (${res.r.l||'no label'}).${res.i<0?' No rule matched, so the default is to deny.':' Rule '+(res.i+1)+' of '+rules.length+' decided.'}`}
+$('chk').onclick=check;$('ip').onkeydown=e=>{if(e.key==='Enter')check()};
+$('addr').onclick=()=>{const c=$('cidr').value;if(!parseCidr(c)){$('err').textContent='That range is not valid. Use a format like 10.0.0.0/8 or 8.8.8.8.';return}
+ $('err').textContent='';rules.push({a:$('act').value,c:c.trim(),l:$('lbl').value.trim()});$('cidr').value='';$('lbl').value='';renderRules()};
+[['10.4.8.1','Office'],['192.168.1.50','VPN'],['203.0.113.7','Scanner'],['198.51.100.25','Partner'],['8.8.4.4','Unknown']].forEach(([ip,t])=>{const b=document.createElement('button');b.className='chip';b.textContent=ip+' ('+t+')';b.onclick=()=>{$('ip').value=ip;check()};$('chips').appendChild(b)});
+renderRules();
+
+/* live traffic */
+let total=0,blocked=0,banned=0,paused=false;const strikes={};
+const pool=['10.4.8.1','10.9.2.77','192.168.1.50','198.51.100.25','203.0.113.7','203.0.113.99','45.33.12.8','185.220.101.4','91.240.118.9','77.88.5.3'];
+const ports=['22 SSH','443 HTTPS','3389 RDP','80 HTTP','3306 MySQL'];
+function ping(ip){const res=evaluate(ip);total++;const t=new Date().toLocaleTimeString([], {hour12:false});
+ const l=document.createElement('div');l.className='log '+res.a;let note=res.r.l||res.r.c;
+ if(res.a==='deny'){blocked++;strikes[ip]=(strikes[ip]||0)+1;
+  if(strikes[ip]===3&&res.i!==-2&&!rules.some(r=>r.c===ip+'/32')){rules.unshift({a:'deny',c:ip+'/32',l:'Auto-ban: Lambda to WAF IP set'});banned++;note='Auto-banned';renderRules()}}
+ l.innerHTML=`<em>${t}</em><span>${ip} to port ${ports[Math.floor(Math.random()*ports.length)]}</span><span style="color:var(--${res.a==='allow'?'ok':'bad'})">${res.a==='allow'?'ALLOW':'DENY'} <em>${note}</em></span>`;
+ const f=$('feed');f.prepend(l);while(f.children.length>40)f.lastChild.remove();
+ $('s1').textContent=total;$('s2').textContent=blocked;$('s3').textContent=banned}
+setInterval(()=>{if(!paused)ping(pool[Math.floor(Math.random()*pool.length)])},900);
+$('pause').onclick=e=>{paused=!paused;e.target.textContent=paused?'Resume stream':'Pause stream'};
+$('attack').onclick=()=>{const ip='185.220.'+Math.floor(Math.random()*255)+'.'+Math.floor(Math.random()*255);let k=0;const t=setInterval(()=>{ping(ip);if(++k>=5)clearInterval(t)},260)};
+
+/* flow */
+const steps=[
+['Request hits the VPC','Traffic enters your VPC through an Internet Gateway. AWS WAF on CloudFront or the load balancer can filter by IP set first.'],
+['NACL, then Security Group','The subnet Network ACL checks numbered rules in order and can deny. The Security Group on the EC2 instance only allows, and drops everything not listed.'],
+['Allow or deny','Allowed traffic reaches the EC2 instance. Denied traffic is dropped silently, so scanners learn nothing about the server.'],
+['Log, detect, adapt','VPC Flow Logs go to CloudWatch and GuardDuty flags bad IPs. A Lambda function then adds the address to a WAF IP set or a NACL deny rule.']];
+steps.forEach((s,i)=>{const b=document.createElement('button');b.className='step';b.innerHTML=`<div class="n">${i+1}</div><h4>${s[0]}</h4><p>${s[1].split('. ')[0].replace(/\.$/,'')}.</p>`;
+ b.onclick=()=>{document.querySelectorAll('.step').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('detail').innerHTML='<b style="color:var(--ink)">'+s[0]+':</b> '+s[1]};$('flow').appendChild(b)});
+
+/* hero network canvas */
+const cv=$('net'),cx=cv.getContext('2d');let W,H,nodes=[];
+function size(){W=cv.width=cv.offsetWidth;H=cv.height=cv.offsetHeight;nodes=Array.from({length:Math.min(46,Math.floor(W/24))},()=>({x:Math.random()*W,y:Math.random()*H,vx:(Math.random()-.5)*.35,vy:(Math.random()-.5)*.35,bad:Math.random()<.22}))}
+function col(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+function draw(){cx.clearRect(0,0,W,H);const v=col('--violet'),b=col('--bad'),o=col('--ok');
+ nodes.forEach(n=>{n.x+=n.vx;n.y+=n.vy;if(n.x<0||n.x>W)n.vx*=-1;if(n.y<0||n.y>H)n.vy*=-1});
+ for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){const a=nodes[i],c=nodes[j],d=Math.hypot(a.x-c.x,a.y-c.y);
+  if(d<130&&!a.bad&&!c.bad){cx.strokeStyle=v;cx.globalAlpha=(1-d/130)*.35;cx.beginPath();cx.moveTo(a.x,a.y);cx.lineTo(c.x,c.y);cx.stroke()}}
+ cx.globalAlpha=1;nodes.forEach(n=>{cx.fillStyle=n.bad?b:o;cx.beginPath();cx.arc(n.x,n.y,n.bad?3.5:2.5,0,7);cx.fill();
+  if(n.bad){cx.strokeStyle=b;cx.globalAlpha=.4;cx.beginPath();cx.arc(n.x,n.y,9,0,7);cx.stroke();cx.globalAlpha=1}});
+ if(!matchMedia('(prefers-reduced-motion:reduce)').matches)requestAnimationFrame(draw)}
+size();draw();addEventListener('resize',size);
+</script>
+</body>
+</html>
